@@ -2,7 +2,7 @@ from __future__ import annotations
 import numpy as np
 import sympy as sp
 from scipy.stats import chi2, norm
-from messung import Messung
+from messung import Messung, Stationierung
 
 
 """ Ausgleichung der Stationierung im Gauß-Markov-Modell (Transformation lokal -> global, 6 Parameter, kein Maßstab)
@@ -35,8 +35,10 @@ class Ausgleichung:
 
     def ausgleichen(self):
         """Führt alle Schritte nacheinander aus. Fällt der Globaltest durch, wird der Anschlusspunkt mit der
-           größten normierten Verbesserung ausgeschlossen (für diese Messung nur noch Objektpunkt) und neu
-           gerechnet – bis der Globaltest besteht oder weniger als 4 Anschlusspunkte übrig sind."""
+           größten punktweisen Testgröße ausgeschlossen (für diese Messung nur noch Objektpunkt) und neu
+           gerechnet – bis der Globaltest besteht oder weniger als 4 Anschlusspunkte übrig sind.
+           Anschließend werden die Stationierung in der Messung gespeichert und die globalen Koordinaten
+           aller Positionen berechnet."""
         self.ausgeschlossen = []
 
         while True:
@@ -46,19 +48,26 @@ class Ausgleichung:
             self.iteration()
             self.globaltest()
             self.normierte_verbesserungen()
+            self.punkttest()
             print(f"Globaltest: T = {self.T:.2f}, k = {self.k_global:.2f} -> "
                   f"{'bestanden' if self.globaltest_ok else 'NICHT bestanden'}")
 
             if self.globaltest_ok or self.anz < 4:
                 break
 
-            punkt = self.punkte[np.argmax(self.NV) % self.anz]       # Beobachtung i gehört zu Punkt i mod n
-            print(f"Schließe Anschlusspunkt {punkt.name} aus (größte NV = {np.max(self.NV):.2f}), rechne neu.\n")
+            punkt = self.punkte[np.argmax(self.T_punkt)]
+            print(f"Schließe Anschlusspunkt {punkt.name} aus (größte Testgröße T = {np.max(self.T_punkt):.2f}), rechne neu.\n")
             self.ausgeschlossen.append(punkt)
 
         if not self.globaltest_ok:
             print("WARNUNG: Globaltest auch mit den verbleibenden 3 Anschlusspunkten nicht bestanden.")
         self.bericht()
+
+        self.messung.stationierung = Stationierung(
+            t=tuple(self.x_dach[0:3]), rx=self.x_dach[3], ry=self.x_dach[4], rz=self.x_dach[5],
+            sigma_xx=self.sigma0_2 * self.Q_xx, s0_2=self.s0_2, globaltest_ok=self.globaltest_ok,
+            anschlusspunkte=list(self.punkte), ausgeschlossen=list(self.ausgeschlossen))
+        self.messung.berechne_globale_koordinaten()
 
     # =====================================================================================================
     # Beobachtungsvektor L, Sollkoordinaten und Näherungswerte des Parametervektors X0
@@ -204,6 +213,24 @@ class Ausgleichung:
         self.auffaellig = [(self.L_namen[i], self.NV[i]) for i in np.argsort(-self.NV) if self.NV[i] > self.k_nv]
 
     # =====================================================================================================
+    # PUNKTWEISER AUSREISSERTEST
+    # =====================================================================================================
+
+    def punkttest(self):
+        """Testet für jeden Anschlusspunkt die Hypothese einer 3D-Verschiebung seiner lokalen Koordinate:
+           T_i = (P·v)_i^T · [(P·Q_vv·P)_ii]^-1 · (P·v)_i / sigma0²,  χ²-verteilt mit 3 Freiheitsgraden.
+           (P·Q_vv·P)_ii ist der 3x3-Block der Beobachtungen x_i, y_i, z_i. Bei 3 Anschlusspunkten ist dieser
+           Block singulär (eine Verschiebungsrichtung ist nicht erkennbar), daher die Pseudoinverse."""
+        n = self.anz
+        Pv = self.P @ self.v
+        M = self.P @ self.Q_vv @ self.P
+        self.T_punkt = np.zeros(n)
+        for i in range(n):
+            idx = [i, n + i, 2 * n + i]
+            self.T_punkt[i] = Pv[idx] @ np.linalg.pinv(M[np.ix_(idx, idx)]) @ Pv[idx] / self.sigma0_2
+        self.k_punkt = chi2.ppf(1 - self.alpha_nv, 3)
+
+    # =====================================================================================================
     # Ausgabe
     # =====================================================================================================
 
@@ -221,6 +248,8 @@ class Ausgleichung:
             print(f"  {self.X_namen[i]} = {self.x_dach[i] * rho_mgon / 1000:14.5f} gon   s = {s_x[i] * rho_mgon:.2f} mgon")
         print(f"  s0² = {self.s0_2:.3f},  Globaltest: T = {self.T:.2f} {'<=' if self.globaltest_ok else '>'} "
               f"k = {self.k_global:.2f}  -> {'bestanden' if self.globaltest_ok else 'NICHT bestanden'}")
+        print(f"  Punkttest (k = {self.k_punkt:.2f}): "
+              + ", ".join(f"{p.name}: {T:.2f}{' !' if T > self.k_punkt else ''}" for p, T in zip(self.punkte, self.T_punkt)))
         if self.auffaellig:
             print(f"  Auffällige Beobachtungen (NV > {self.k_nv:.2f}):")
             for name, nv in self.auffaellig:

@@ -156,6 +156,7 @@ class Messung:
         self.zeitstempel = zeitstempel
         self.saetze = []  # Sätze in dieser Messung werden erst durch neuer_satz hinzugefügt
         self.mittelsatz: Satz | None = None #dieser Satz ist nicht in der Satzliste, da er das MaaS enthält
+        self.stationierung: Stationierung | None = None
 
         self.positionen = []  # Positionen in dieser Messung werden erst durch add_position hinzugefügt
         for p in positionen or []:
@@ -188,8 +189,43 @@ class Messung:
                 return pos
         return None
 
-    def koordinaten(self, system): 
+    def koordinaten(self, system):
         return {p.punkt: p.koordinaten[system] for p in self.positionen if system in p.koordinaten}
+
+    def berechne_globale_koordinaten(self):
+        """Transformiert die lokalen Koordinaten aller Positionen mit den Parametern der Stationierung
+           ins globale System: X = t + R · x  mit  R = Rz(rz) · Ry(ry) · Rx(rx), Rz im Uhrzeigersinn.
+           Die Kovarianz folgt aus Varianzfortpflanzung der lokalen Kovarianz und der Kovarianz der
+           Transformationsparameter: Sigma_X = R · Sigma_x · R^T + J · Sigma_tt · J^T.
+           Korrelationen zwischen den lokalen Koordinaten der Anschlusspunkte und den Parametern werden vernachlässigt.
+           Das Ergebnis wird als Koordinate mit system="global" in der jeweiligen Position abgelegt."""
+        if self.stationierung is None:
+            raise ValueError("Keine Stationierung vorhanden. Zuerst die Ausgleichung durchführen.")
+
+        st = self.stationierung
+        t = np.asarray(st.t, dtype=float)
+        cx, sx = np.cos(st.rx), np.sin(st.rx)
+        cy, sy = np.cos(st.ry), np.sin(st.ry)
+        cz, sz = np.cos(st.rz), np.sin(st.rz)
+
+        Rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+        Ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+        Rz = np.array([[cz, sz, 0], [-sz, cz, 0], [0, 0, 1]])
+        R = Rz @ Ry @ Rx
+
+        dR_drx = Rz @ Ry @ np.array([[0, 0, 0], [0, -sx, -cx], [0, cx, -sx]])
+        dR_dry = Rz @ np.array([[-sy, 0, cy], [0, 0, 0], [-cy, 0, -sy]]) @ Rx
+        dR_drz = np.array([[-sz, cz, 0], [-cz, -sz, 0], [0, 0, 0]]) @ Ry @ Rx
+
+        for pos in self.positionen:
+            lokal = pos.koordinaten.get("lokal")
+            if lokal is None:
+                continue
+            x = np.array(lokal.getKoors())
+            X = t + R @ x
+            J = np.column_stack([np.eye(3), dR_drx @ x, dR_dry @ x, dR_drz @ x])
+            sigma_X = R @ np.asarray(lokal.kovarianzmatrix, dtype=float) @ R.T + J @ st.sigma_xx @ J.T
+            pos.set_koordinate(Koordinate(float(X[0]), float(X[1]), float(X[2]), kovarianzmatrix=sigma_X, system="global"))
 
 
 class Satz:
@@ -254,3 +290,21 @@ class Messwert():
 
     
     
+
+class Stationierung:
+    """Ergebnis der Ausgleichung einer Messung: Transformationsparameter lokal -> global (X = t + R · x).
+       Parameterreihenfolge in sigma_xx: [tx, ty, tz, rx, ry, rz], Winkel in rad, Strecken in m.
+       Enthält außerdem die empirische Varianz der Gewichtseinheit, das Ergebnis des Globaltests
+       sowie die verwendeten und die wegen des Globaltests ausgeschlossenen Anschlusspunkte."""
+
+    def __init__(self, t: tuple[float, float, float], rx: float, ry: float, rz: float, sigma_xx: np.ndarray,
+                 s0_2: float, globaltest_ok: bool, anschlusspunkte: list[Punkt], ausgeschlossen: list[Punkt]):
+        self.t = t
+        self.rx = rx
+        self.ry = ry
+        self.rz = rz
+        self.sigma_xx = sigma_xx
+        self.s0_2 = s0_2
+        self.globaltest_ok = globaltest_ok
+        self.anschlusspunkte = anschlusspunkte
+        self.ausgeschlossen = ausgeschlossen

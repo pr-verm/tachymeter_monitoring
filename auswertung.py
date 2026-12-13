@@ -91,9 +91,9 @@ def lokaleKoordinaten(messung: Messung,
                       s_strecke_ppm: float = 1.0,
                       s_zentrierung: float = 0.0005
                       ) -> list[Position]:
+                      
     """Berechnet aus dem Mittelsatz lokale Koordinaten aller Ziele und deren Kovarianzmatrix.
-       Der Standpunkt wird als fehlerfrei angenommen (er definiert das lokale System).
-       Zufällige Anteile werden mit der Anzahl der Sätze reduziert, systematische (ppm, Zentrierung) nicht.
+       Der Standpunkt definiert das lokale System, HZ des Tachymeters gibt Norden vor.
        x = Rechtswert, y = Hochwert, z = Höhe; Hz von y nach x im Uhrzeigersinn, Vz vom Zenit.
        Einheiten: s_hz, s_vz [rad] (Herstellerangabe, ISO 17123-3, beide Lagen),
                   s_strecke_a [m] und s_strecke_ppm [ppm] (Herstellerangabe "a mm + b ppm"),
@@ -124,11 +124,11 @@ def lokaleKoordinaten(messung: Messung,
         ])
 
         s_zentr_rad = s_zentrierung / s
-        s_hz_eff = np.sqrt(s_hz**2 / n + s_zentr_rad**2)
-        s_vz_eff = np.sqrt(s_vz**2 / n + s_zentr_rad**2)
+        s_hz_eff = np.sqrt(s_hz**2  + s_zentr_rad**2)
+        s_vz_eff = np.sqrt(s_vz**2  + s_zentr_rad**2)
         s_strecke_eff = np.sqrt(s_strecke_a**2 / (2 * n)
                                 + (s_strecke_ppm * 1e-6 * s)**2
-                                + s_zentrierung**2)
+                                + s_zentrierung**2)s
 
         sigma_ll = np.diag([s_hz_eff**2, s_vz_eff**2, s_strecke_eff**2])
         sigma_xx = F @ sigma_ll @ F.T

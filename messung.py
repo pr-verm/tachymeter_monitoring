@@ -230,7 +230,7 @@ class Satz:
     def unvollstaendige_ziele(self) -> list[Ziel]:
         return [z for z in self.messung.standort.aktive_ziele() if self.status(z) != "komplett"]
     
-    def vollstaendige_ziele(self) -> list[Ziel]
+    def vollstaendige_ziele(self) -> list[Ziel]:
         return [z for z in self.messung.standort.aktive_ziele() if self.status(z) == "komplett"]
         
     def entferne_mittel(self):

@@ -4,6 +4,7 @@ import numpy as np
 from typing import Literal
 
 Lage = Literal["I","II","Mittel"]
+Status = Literal["laufend", "gemessen", "abgeschlossen", "nicht auswertbar", "abgebrochen"]
 
 class Punkt:
     """Ein Punkt stellt einen Messpunkt dar.
@@ -151,9 +152,13 @@ class Messung:
        Der Zeitstempel ist ein Orientierungswert, alle Positionen erben diesen Zeitstempel
        Eine Messung kann mehrere Sätze enthalten."""
 
-    def __init__(self, standort: Standort, zeitstempel: datetime.datetime, positionen: list[Position] | None = None):
+    def __init__(self, standort: Standort, zeitstempel: datetime.datetime, positionen: list[Position] | None = None,
+                 speicher=None):
         self.standort = standort
         self.zeitstempel = zeitstempel
+        self.id: int | None = None
+        self.status: Status = "laufend"
+        self.speicher = None
         self.saetze = []  # Sätze in dieser Messung werden erst durch neuer_satz hinzugefügt
         self.mittelsatz: Satz | None = None #dieser Satz ist nicht in der Satzliste, da er das MaaS enthält
         self.stationierung: Stationierung | None = None
@@ -162,12 +167,17 @@ class Messung:
         for p in positionen or []:
             self.add_position(p)
 
+        if speicher is not None:
+            speicher.neue_messung(self)
+
     def __str__(self):
         return f"Messung({self.standort.name}, {self.zeitstempel})"
 
     def neuer_satz(self):
         satz = Satz(self)
         self.saetze.append(satz)
+        if self.speicher is not None:
+            self.speicher.speichere_satz(satz)
         return satz
         
     def neuer_mittelsatz(self):
@@ -234,6 +244,7 @@ class Satz:
 
     def __init__(self, messung: Messung):
         self.messung = messung
+        self.id: int | None = None
         self.messwerte = []  # Messwerte in diesem Satz werden erst durch neuer_messwert hinzugefügt
 
     def __str__(self):
@@ -246,6 +257,8 @@ class Satz:
             raise ValueError(f"Messwert für Ziel {ziel.punkt.name} und Lage {lage} ist bereits vorhanden.")
         messwert = Messwert(self, ziel, hz, vz, strecke, lage)
         self.messwerte.append(messwert)
+        if lage != "Mittel" and self is not self.messung.mittelsatz and self.messung.speicher is not None:
+            self.messung.speicher.speichere_messwert(messwert)
         return messwert
 
     def messwert_von(self, ziel: Ziel, lage: Lage):
@@ -279,6 +292,7 @@ class Messwert():
        Ein Messwert hat einen Satz, ein Ziel, einen horizontalen Winkel, einen vertikalen Winkel, eine Strecke und eine Lage (I oder II ). Ein Lagenmittel wird mit Lage "Mittel" abgespeichert"""
     def __init__(self, satz: Satz,  ziel: Ziel, hz: float, vz: float, strecke: float, lage: Lage):
         self.satz = satz
+        self.id: int | None = None
         self.ziel = ziel
         self.hz = hz #rad
         self.vz = vz #rad

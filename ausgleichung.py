@@ -69,9 +69,9 @@ class Ausgleichung:
             anschlusspunkte=list(self.punkte), ausgeschlossen=list(self.ausgeschlossen))
         self.messung.berechne_globale_koordinaten()
 
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
     # Beobachtungsvektor L, Sollkoordinaten und Näherungswerte des Parametervektors X0
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
 
     def lade_beobachtungen(self):
         zp = self.messung.zeitstempel
@@ -111,9 +111,9 @@ class Ausgleichung:
 
         print(f"{self.anz} Anschlusspunkte geladen: {', '.join(namen)}")
 
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
     # Stochastisches Modell Sigma_LL, Q_LL, P mit sigma0² = 1
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
 
     def stochastisches_modell(self):
         n = self.anz
@@ -127,9 +127,9 @@ class Ausgleichung:
         self.Q_LL = self.Sigma_LL / self.sigma0_2
         self.P = np.linalg.inv(self.Q_LL)
 
-    # =====================================================================================================
-    # FUNKTIONALES MODELL: Beobachtungsgleichungen und A-Matrix
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
+    # Funktionales Modell: Beobachtungsgleichungen und A-Matrix
+    # ----------------------------------------------------------------------------------------------
 
     def funktionales_modell(self):
         n = self.anz
@@ -153,9 +153,9 @@ class Ausgleichung:
         self.f = sp.lambdify(self.X_sym, self.F_sym, "numpy")
         self.A_f = sp.lambdify(self.X_sym, self.A_sym, "numpy")
 
-    # =====================================================================================================
-    # ITERATIVE LÖSUNG 
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
+    # Iterative Lösung
+    # ----------------------------------------------------------------------------------------------
 
     def iteration(self):
         x0 = self.X0.copy()
@@ -189,9 +189,9 @@ class Ausgleichung:
         self.Q_xx = np.linalg.inv(N)                                  # Kofaktoren der Parameter
         self.Q_vv = self.Q_LL - A @ self.Q_xx @ A.T                   # Kofaktoren der Verbesserungen
 
-    # =====================================================================================================
-    # GLOBALTEST (χ²-Test der Varianz der Gewichtseinheit)
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
+    # Globaltest (χ²-Test der Varianz der Gewichtseinheit)
+    # ----------------------------------------------------------------------------------------------
 
     def globaltest(self):
         self.r = len(self.L) - len(self.X0)                           # Redundanz
@@ -201,9 +201,9 @@ class Ausgleichung:
         self.k_global = chi2.ppf(1 - self.alpha, self.r)              # kritischer Wert
         self.globaltest_ok = self.T <= self.k_global
 
-    # =====================================================================================================
-    # 6. NORMIERTE VERBESSERUNGEN
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
+    # Normierte Verbesserungen
+    # ----------------------------------------------------------------------------------------------
 
     def normierte_verbesserungen(self):
         self.r_i = np.diag(self.Q_vv @ self.P)                        # Redundanzanteile
@@ -212,9 +212,9 @@ class Ausgleichung:
         self.k_nv = norm.ppf(1 - self.alpha_nv / 2)                   # kritischer Wert (zweiseitig)
         self.auffaellig = [(self.L_namen[i], self.NV[i]) for i in np.argsort(-self.NV) if self.NV[i] > self.k_nv]
 
-    # =====================================================================================================
-    # PUNKTWEISER AUSREISSERTEST
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
+    # Punktweiser Ausreißertest
+    # ----------------------------------------------------------------------------------------------
 
     def punkttest(self):
         """Testet für jeden Anschlusspunkt die Hypothese einer 3D-Verschiebung seiner lokalen Koordinate:
@@ -230,9 +230,9 @@ class Ausgleichung:
             self.T_punkt[i] = Pv[idx] @ np.linalg.pinv(M[np.ix_(idx, idx)]) @ Pv[idx] / self.sigma0_2
         self.k_punkt = chi2.ppf(1 - self.alpha_nv, 3)
 
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
     # Ausgabe
-    # =====================================================================================================
+    # ----------------------------------------------------------------------------------------------
 
     def bericht(self):
         s_x = np.sqrt(self.sigma0_2 * np.diag(self.Q_xx))

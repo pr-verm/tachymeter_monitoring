@@ -256,9 +256,9 @@ class Satz:
         if self.messwert_von(ziel, lage) is not None:
             raise ValueError(f"Messwert für Ziel {ziel.punkt.name} und Lage {lage} ist bereits vorhanden.")
         messwert = Messwert(self, ziel, hz, vz, strecke, lage)
-        self.messwerte.append(messwert)
         if lage != "Mittel" and self is not self.messung.mittelsatz and self.messung.speicher is not None:
             self.messung.speicher.speichere_messwert(messwert)
+        self.messwerte.append(messwert)
         return messwert
 
     def messwert_von(self, ziel: Ziel, lage: Lage):
